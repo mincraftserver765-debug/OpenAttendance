@@ -1,0 +1,882 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Doctor Dashboard — Attendance</title>
+  <script src="./config.js"></script>
+  <script src="./qrcode.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card2: #273449;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text);
+      min-height: 100vh; -webkit-tap-highlight-color: transparent;
+    }
+    .hidden { display: none !important; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 14px; padding: 16px; margin-bottom: 14px;
+    }
+    button {
+      font-family: inherit; font-size: 16px; border: none; border-radius: 10px;
+      padding: 12px 18px; cursor: pointer; touch-action: manipulation;
+    }
+    button:active { transform: scale(0.98); }
+    button:disabled { opacity: 0.55; }
+    .btn-primary { background: var(--accent); color: #04263a; font-weight: 700; }
+    .btn-green { background: var(--green); color: #052e13; font-weight: 700; }
+    .btn-ghost { background: var(--card2); color: var(--text); border: 1px solid var(--border); }
+    input, select {
+      font-family: inherit; font-size: 16px; width: 100%;
+      background: var(--card2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+    }
+    input:focus, select:focus { outline: 2px solid var(--accent); }
+    label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; font-weight: 600; }
+
+    /* ---- Error banner (graceful fallback, never a silent blank screen) ---- */
+    #errorBanner {
+      position: sticky; top: 0; z-index: 200;
+      background: #7f1d1d; color: #fecaca; border-bottom: 1px solid var(--red);
+      padding: 10px 14px; font-size: 13px; line-height: 1.4; text-align: center;
+    }
+
+    /* ---- PIN screen ---- */
+    #pinScreen { max-width: 380px; margin: 12vh auto 0; padding: 0 16px; text-align: center; }
+    #pinScreen h1 { font-size: 22px; margin-bottom: 6px; }
+    #pinScreen p { color: var(--muted); font-size: 14px; margin-bottom: 18px; }
+    #pinInput { text-align: center; letter-spacing: 8px; font-size: 24px; }
+    #pinError { color: var(--red); font-size: 14px; margin-top: 10px; min-height: 18px; }
+    #pinSubmit { width: 100%; margin-top: 12px; }
+
+    /* ---- Header ---- */
+    header {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 14px 16px; border-bottom: 1px solid var(--border);
+      position: sticky; top: 0; background: var(--bg); z-index: 10;
+    }
+    header h1 { font-size: 18px; }
+    .header-actions { display: flex; align-items: center; gap: 8px; }
+    .icon-btn {
+      background: var(--card2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 10px; padding: 8px 12px; font-size: 18px; line-height: 1;
+    }
+    .badge {
+      display: inline-block; padding: 4px 10px; border-radius: 999px;
+      font-size: 12px; font-weight: 700; letter-spacing: 0.4px;
+    }
+    .badge.open { background: rgba(34,197,94,0.15); color: var(--green); border: 1px solid var(--green); }
+    .badge.closed { background: rgba(239,68,68,0.15); color: var(--red); border: 1px solid var(--red); }
+    .badge.static { background: rgba(245,158,11,0.15); color: var(--amber); border: 1px solid var(--amber); }
+    main { max-width: 640px; margin: 0 auto; padding: 14px 14px 90px; }
+
+    /* ---- QR panel ---- */
+    #qrPanel { text-align: center; }
+    #qrBox {
+      background: #ffffff; border-radius: 12px; padding: 14px;
+      display: inline-block; margin: 8px auto;
+    }
+    #qrBox img, #qrBox canvas { display: block; }
+    #qrPlaceholder { color: var(--muted); font-size: 14px; padding: 40px 20px; }
+    .qr-meta { font-size: 13px; color: var(--muted); margin-top: 6px; }
+    #qrCountdownText { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--accent); font-size: 15px; }
+    .bar-track {
+      height: 8px; background: var(--card2); border-radius: 999px;
+      overflow: hidden; margin-top: 10px;
+    }
+    #qrBar {
+      height: 100%; width: 100%; background: var(--accent);
+      border-radius: 999px; transition: width 1s linear;
+    }
+    #qrBar.warning { background: var(--red); }
+
+    /* ---- Headcount ---- */
+    #headcount { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    #countBig { font-size: 44px; font-weight: 800; color: var(--green); line-height: 1; font-variant-numeric: tabular-nums; }
+    #countLabel { color: var(--muted); font-size: 13px; font-weight: 600; }
+
+    /* ---- Settings view ---- */
+    .settings-title { font-size: 20px; font-weight: 800; }
+    .section-h { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+    .section-sub { font-size: 13px; color: var(--muted); margin-bottom: 12px; line-height: 1.45; }
+    .days-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chip {
+      padding: 10px 14px; border-radius: 999px; border: 1px solid var(--border);
+      background: var(--card2); color: var(--muted); font-size: 14px; font-weight: 700;
+      cursor: pointer; user-select: none;
+    }
+    .chip.on { background: rgba(56,189,248,0.18); border-color: var(--accent); color: var(--accent); }
+    .time-row { display: flex; gap: 12px; }
+    .time-row > div { flex: 1; }
+    .ctrl-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
+    .ctrl-row + .ctrl-row { border-top: 1px solid var(--border); }
+    .ctrl-name { font-size: 15px; font-weight: 600; }
+    .ctrl-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .switch { position: relative; width: 52px; height: 30px; flex-shrink: 0; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute; inset: 0; background: var(--card2); border: 1px solid var(--border);
+      border-radius: 999px; transition: 0.2s; cursor: pointer;
+    }
+    .slider::before {
+      content: ""; position: absolute; height: 22px; width: 22px; left: 3px; top: 3px;
+      background: var(--muted); border-radius: 50%; transition: 0.2s;
+    }
+    .switch input:checked + .slider { background: rgba(56,189,248,0.25); border-color: var(--accent); }
+    .switch input:checked + .slider::before { transform: translateX(22px); background: var(--accent); }
+    #settingsSaveBar {
+      position: sticky; bottom: 0; background: var(--bg); padding: 12px 0 4px;
+      display: flex; gap: 10px; z-index: 5;
+    }
+    #settingsSaveBar button { flex: 1; padding: 16px; font-size: 17px; }
+    #settingsMsg { font-size: 14px; min-height: 20px; margin-top: 8px; }
+    #settingsMsg.ok { color: var(--green); }
+    #settingsMsg.err { color: var(--red); }
+    .info-line { font-size: 13px; color: var(--muted); padding: 8px 0; }
+
+    /* ---- Attendance list ---- */
+    #listToggle { width: 100%; text-align: left; display: flex; justify-content: space-between; align-items: center; }
+    #studentList { list-style: none; margin-top: 10px; max-height: 45vh; overflow-y: auto; }
+    #studentList li {
+      display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+      padding: 9px 4px; border-bottom: 1px solid var(--border); font-size: 15px;
+    }
+    #studentList .t { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; min-width: 58px; }
+    #studentList .nm { font-weight: 600; }
+    #studentList .sid { color: var(--accent); font-size: 13px; font-family: ui-monospace, monospace; }
+    #studentList .grp { color: var(--muted); font-size: 12px; }
+    .badge.manual { background: rgba(245,158,11,0.15); color: var(--amber); border: 1px solid var(--amber); font-size: 10px; }
+    .empty { color: var(--muted); font-size: 14px; padding: 12px 4px; }
+
+    /* ---- Modal ---- */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.65);
+      display: flex; align-items: flex-end; justify-content: center; z-index: 50;
+    }
+    .modal {
+      background: var(--card); border-radius: 16px 16px 0 0; width: 100%; max-width: 640px;
+      padding: 20px 16px 28px; border-top: 1px solid var(--border);
+    }
+    .modal h2 { font-size: 18px; margin-bottom: 4px; }
+    .modal .sub { color: var(--muted); font-size: 13px; margin-bottom: 8px; }
+    #manualMsg { margin-top: 12px; font-size: 14px; min-height: 20px; }
+    #manualMsg.err { color: var(--red); }
+
+    /* ---- Toast ---- */
+    #toast {
+      position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(80px);
+      background: var(--card2); color: var(--text); border: 1px solid var(--border);
+      padding: 12px 20px; border-radius: 12px; font-size: 14px; font-weight: 600;
+      opacity: 0; transition: 0.25s; z-index: 100; max-width: 90vw; text-align: center;
+    }
+    #toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+    #toast.ok { border-color: var(--green); }
+    #toast.err { border-color: var(--red); }
+  </style>
+</head>
+<body>
+
+  <!-- ============ Graceful error fallback banner ============ -->
+  <div id="errorBanner" class="hidden"></div>
+
+  <!-- ============ PIN screen ============ -->
+  <div id="pinScreen" class="hidden">
+    <h1>&#128100;&#8201;&#x200D;&#x2695;&#xFE0F; Doctor Dashboard</h1>
+    <p>QR Attendance &mdash; enter your PIN to continue</p>
+    <input id="pinInput" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8"
+           placeholder="&bull;&bull;&bull;&bull;" autocomplete="off">
+    <button id="pinSubmit" class="btn-primary">Unlock</button>
+    <div id="pinError"></div>
+  </div>
+
+  <!-- ============ Dashboard (main) ============ -->
+  <div id="dash" class="hidden">
+    <header>
+      <h1>&#128203; Attendance</h1>
+      <div class="header-actions">
+        <span id="statusBadge" class="badge closed">...</span>
+        <button id="gearBtn" class="icon-btn" title="Settings" aria-label="Settings">&#9881;</button>
+      </div>
+    </header>
+    <main>
+
+      <!-- QR panel -->
+      <section class="card" id="qrPanel">
+        <div id="qrBox"><div id="qrPlaceholder">Loading QR&hellip;</div></div>
+        <div class="qr-meta">
+          <span id="qrBadgeRot" class="badge static hidden">Static QR Active</span>
+          <span id="qrCountdownWrap" class="hidden">Rotates in <span id="qrCountdownText">--</span>s</span>
+        </div>
+        <div class="bar-track hidden" id="qrBarTrack"><div id="qrBar"></div></div>
+        <div class="qr-meta" id="windowInfo"></div>
+      </section>
+
+      <!-- Headcount -->
+      <section class="card" id="headcount">
+        <div>
+          <div id="countBig">0</div>
+          <div id="countLabel">Checked in today</div>
+        </div>
+        <button id="manualBtn" class="btn-green">+ Manual Check-In</button>
+      </section>
+
+      <!-- Settings shortcut -->
+      <section class="card">
+        <button id="openSettingsBtn" class="btn-ghost" style="width:100%;">
+          &#9881; Settings &mdash; schedule, QR, security&hellip;
+        </button>
+      </section>
+
+      <!-- Today's list -->
+      <section class="card">
+        <button id="listToggle" class="btn-ghost">
+          <span>&#128101; Today's Attendance (<span id="listCount">0</span>)</span>
+          <span id="listArrow">&#9660;</span>
+        </button>
+        <ul id="studentList"></ul>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ============ Settings view ============ -->
+  <div id="settingsView" class="hidden">
+    <header>
+      <button id="settingsBackBtn" class="icon-btn" title="Back" aria-label="Back">&#8592;</button>
+      <h1 class="settings-title">&#9881; Settings</h1>
+      <span style="width:42px;"></span>
+    </header>
+    <main>
+
+      <!-- Schedule -->
+      <section class="card">
+        <div class="section-h">&#128197; Class schedule</div>
+        <div class="section-sub">On which days and during which hours may students check in?</div>
+        <label>Days</label>
+        <div class="days-grid" id="daysGrid"></div>
+        <div class="time-row" style="margin-top:12px;">
+          <div>
+            <label for="startTimeInput">Starts at</label>
+            <input id="startTimeInput" type="time">
+          </div>
+          <div>
+            <label for="endTimeInput">Ends at</label>
+            <input id="endTimeInput" type="time">
+          </div>
+        </div>
+        <label for="modeSelect" style="margin-top:14px;">Override</label>
+        <select id="modeSelect">
+          <option value="AUTO">Auto &mdash; follow the schedule above</option>
+          <option value="FORCE_OPEN">Force open &mdash; accept check-ins right now (e.g. late ward rounds)</option>
+          <option value="FORCE_CLOSED">Force closed &mdash; block all student check-ins</option>
+        </select>
+      </section>
+
+      <!-- QR code -->
+      <section class="card">
+        <div class="section-h">&#128247; QR code</div>
+        <div class="section-sub">
+          <b>Rotating</b> changes the code every few seconds so screenshots stop working.
+          <b>Static</b> keeps one code for the whole class &mdash; easier, but students could photograph it.
+        </div>
+        <div class="ctrl-row">
+          <div>
+            <div class="ctrl-name">Rotating QR code</div>
+            <div class="ctrl-sub">Recommended for exams / graded attendance</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="rotationToggle">
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div id="rotationPeriodRow">
+          <label for="rotationSecondsSelect">New code every&hellip;</label>
+          <select id="rotationSecondsSelect">
+            <option value="10">10 seconds</option>
+            <option value="15">15 seconds</option>
+            <option value="20">20 seconds (default)</option>
+            <option value="30">30 seconds</option>
+            <option value="60">60 seconds</option>
+          </select>
+        </div>
+      </section>
+
+      <!-- Security -->
+      <section class="card">
+        <div class="section-h">&#128274; Security</div>
+        <div class="ctrl-row">
+          <div>
+            <div class="ctrl-name">Buddy check-in lock</div>
+            <div class="ctrl-sub">One QR check-in per phone per day &mdash; stops students signing in for each other</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="deviceLockToggle">
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div style="border-top:1px solid var(--border); margin-top:6px; padding-top:6px;">
+          <div class="ctrl-name" style="margin-top:8px;">Change PIN</div>
+          <div class="section-sub" style="margin-bottom:6px;">4&ndash;8 digits. You need this to open this dashboard.</div>
+          <div class="time-row">
+            <div>
+              <label for="newPinInput">New PIN</label>
+              <input id="newPinInput" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="new-password" placeholder="&bull;&bull;&bull;&bull;">
+            </div>
+            <div>
+              <label for="newPinConfirm">Repeat new PIN</label>
+              <input id="newPinConfirm" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="new-password" placeholder="&bull;&bull;&bull;&bull;">
+            </div>
+          </div>
+          <button id="changePinBtn" class="btn-ghost" style="margin-top:10px;">Change PIN</button>
+          <div id="pinMsg" style="font-size:13px; min-height:18px; margin-top:6px;"></div>
+        </div>
+      </section>
+
+      <!-- Advanced -->
+      <section class="card">
+        <button id="advancedToggle" class="btn-ghost" style="width:100%; text-align:left;">
+          <span>&#128295; Advanced (optional)</span>
+          <span id="advancedArrow" style="float:right;">&#9660;</span>
+        </button>
+        <div id="advancedBody" class="hidden">
+          <label for="graceSecondsInput" style="margin-top:12px;">Time to finish typing after a scan (seconds)</label>
+          <input id="graceSecondsInput" type="number" min="30" max="3600" step="10" inputmode="numeric">
+          <label for="archiveDaysInput">Auto-archive attendance older than (days)</label>
+          <input id="archiveDaysInput" type="number" min="1" max="36500" step="1" inputmode="numeric">
+          <div class="section-sub" style="margin-top:6px;">
+            Old rows are moved to the <b>Attendance_Archive</b> tab in the Sheet (nothing is deleted).
+            You can also archive manually from the Sheet: Attendance &#8250; Archive Old Attendance Data.
+          </div>
+          <div class="info-line" id="tzInfo"></div>
+        </div>
+      </section>
+
+      <!-- Save -->
+      <div id="settingsSaveBar">
+        <button id="settingsSaveBtn" class="btn-primary">Save settings</button>
+      </div>
+      <div id="settingsMsg"></div>
+
+    </main>
+  </div>
+
+  <!-- ============ Manual check-in modal ============ -->
+  <div id="manualModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <h2>Manual Check-In</h2>
+      <div class="sub">For students without a phone, dead battery, or no signal. Works even when attendance is closed.</div>
+      <form id="manualForm">
+        <label for="mStudentId">Student ID *</label>
+        <input id="mStudentId" type="text" autocomplete="off" required maxlength="20" placeholder="e.g. 123456">
+        <label for="mFullName">Full Name *</label>
+        <input id="mFullName" type="text" autocomplete="off" required maxlength="80" placeholder="e.g. Jana Nováková">
+        <label for="mGroup">Study Group / Rotation (optional)</label>
+        <input id="mGroup" type="text" autocomplete="off" maxlength="40" placeholder="e.g. 3B">
+        <div style="display:flex; gap:10px; margin-top:16px;">
+          <button type="submit" id="mSubmit" class="btn-green" style="flex:1;">Check In</button>
+          <button type="button" id="mCancel" class="btn-ghost">Cancel</button>
+        </div>
+      </form>
+      <div id="manualMsg"></div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <script>
+    // Never leave a silent blank dark screen on an unexpected script error.
+    window.onerror = function (message) {
+      try {
+        var banner = document.getElementById('errorBanner');
+        if (banner) {
+          banner.textContent = 'Unexpected script error: ' + message + ' — please reload the page.';
+          banner.classList.remove('hidden');
+        }
+      } catch (e) { /* nothing more we can do */ }
+    };
+
+    /* ---------------- Safe sessionStorage helpers (private-mode proof) ---------------- */
+
+    function safeSessionGet(key) {
+      try { return sessionStorage.getItem(key) || ''; } catch (e) { return ''; }
+    }
+    function safeSessionSet(key, val) {
+      try { sessionStorage.setItem(key, val); } catch (e) { /* ignore */ }
+    }
+    function safeSessionRemove(key) {
+      try { sessionStorage.removeItem(key); } catch (e) { /* ignore */ }
+    }
+
+    /* ---------------- API ---------------- */
+
+    function callApi(action, data) {
+      var apiUrl = window.ATTENDANCE_API_URL || '';
+      if (!apiUrl) {
+        return Promise.reject(new Error('ATTENDANCE_API_URL is not configured in config.js.'));
+      }
+      var payload = Object.assign({ action: action }, data || {});
+      return fetch(apiUrl, {
+        method: 'POST',
+        credentials: 'omit',
+        // text/plain keeps this a "simple request" — no CORS preflight (OPTIONS)
+        // against the Apps Script /exec endpoint. NEVER use application/json here.
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload)
+      }).then(function (resp) {
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        return resp.json();
+      });
+    }
+
+    var PIN = safeSessionGet('qr_att_pin');
+    var dashboard = null;
+    var qrObj = null;
+    var lastQrUrl = '';
+    var period = 20;
+    var remaining = 0;
+    var countdownTimer = null;
+    var pollTimer = null;
+
+    var DAYS = [
+      { code: 'MON', label: 'Mon' }, { code: 'TUE', label: 'Tue' }, { code: 'WED', label: 'Wed' },
+      { code: 'THU', label: 'Thu' }, { code: 'FRI', label: 'Fri' }, { code: 'SAT', label: 'Sat' },
+      { code: 'SUN', label: 'Sun' }
+    ];
+
+    var $ = function (id) { return document.getElementById(id); };
+
+    /* ---------------- Views ---------------- */
+
+    function showView(id) {
+      ['pinScreen', 'dash', 'settingsView'].forEach(function (v) {
+        $(v).classList.toggle('hidden', v !== id);
+      });
+      window.scrollTo(0, 0);
+    }
+
+    /* ---------------- PIN ---------------- */
+
+    function showPinScreen(message) {
+      showView('pinScreen');
+      if (message) $('pinError').textContent = message;
+      setTimeout(function () { $('pinInput').focus(); }, 50);
+    }
+
+    function tryUnlock() {
+      var pin = $('pinInput').value.trim();
+      if (!pin) { $('pinError').textContent = 'Enter your PIN.'; return; }
+      $('pinSubmit').disabled = true;
+      callApi('verifyDoctorPin', { pin: pin })
+        .then(function (res) {
+          $('pinSubmit').disabled = false;
+          if (res && res.ok) {
+            PIN = pin;
+            safeSessionSet('qr_att_pin', pin);
+            $('pinInput').value = '';
+            showView('dash');
+            refreshData(false);
+            startPolling();
+          } else {
+            safeSessionRemove('qr_att_pin');
+            $('pinError').textContent = (res && res.message) || 'Invalid PIN.';
+          }
+        })
+        .catch(function (err) {
+          $('pinSubmit').disabled = false;
+          $('pinError').textContent = 'Error: ' + (err && err.message ? err.message : 'please retry.');
+        });
+    }
+
+    $('pinSubmit').addEventListener('click', tryUnlock);
+    $('pinInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') tryUnlock(); });
+
+    /* ---------------- Dashboard data ---------------- */
+
+    function refreshData(showErrors) {
+      callApi('getDoctorDashboardData', { pin: PIN })
+        .then(function (res) {
+          if (!res || !res.ok) {
+            if (res && /PIN/i.test(res.message || '')) {
+              safeSessionRemove('qr_att_pin');
+              showPinScreen('Session expired — enter PIN again.');
+            } else if (showErrors) {
+              toast((res && res.message) || 'Failed to load dashboard.', 'err');
+            }
+            return;
+          }
+          applyDashboard(res.dashboardData);
+        })
+        .catch(function (err) {
+          if (showErrors) toast('Error: ' + (err && err.message ? err.message : 'network problem.'), 'err');
+        });
+    }
+
+    function startPolling() {
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(function () { refreshData(false); }, 7000);
+    }
+
+    /* ---------------- Main dashboard rendering ---------------- */
+
+    function applyDashboard(d) {
+      dashboard = d;
+
+      var badge = $('statusBadge');
+      badge.textContent = d.isCurrentlyOpen ? 'OPEN' : 'CLOSED';
+      badge.className = 'badge ' + (d.isCurrentlyOpen ? 'open' : 'closed');
+      $('windowInfo').textContent = 'Window: ' + d.windowInfo;
+
+      $('countBig').textContent = d.count;
+      $('listCount').textContent = d.count;
+      renderList(d.students);
+
+      // QR code — the student URL is derived from THIS page's own directory
+      // (GitHub Pages), so no Web App URL needs to be configured server-side.
+      period = d.qrRotationSeconds || 20;
+      var studentBaseUrl = new URL('./', window.location.href).href;
+      var effectiveQrUrl = d.qrRotationEnabled
+        ? (d.qrToken ? studentBaseUrl + '?t=' + encodeURIComponent(d.qrToken) : '')
+        : studentBaseUrl;
+
+      if (!effectiveQrUrl) {
+        $('qrBox').innerHTML = '<div id="qrPlaceholder">No QR token available.<br>Check the Apps Script deployment, then refresh.</div>';
+        stopCountdown();
+        $('qrCountdownWrap').classList.add('hidden');
+        $('qrBarTrack').classList.add('hidden');
+        return;
+      }
+
+      if (effectiveQrUrl !== lastQrUrl) renderQr(effectiveQrUrl);
+
+      if (d.qrRotationEnabled) {
+        $('qrBadgeRot').classList.add('hidden');
+        $('qrCountdownWrap').classList.remove('hidden');
+        $('qrBarTrack').classList.remove('hidden');
+        remaining = (typeof d.secondsRemaining === 'number') ? d.secondsRemaining : period;
+        startCountdown();
+      } else {
+        $('qrBadgeRot').classList.remove('hidden'); // "Static QR Active"
+        $('qrCountdownWrap').classList.add('hidden');
+        $('qrBarTrack').classList.add('hidden');
+        stopCountdown();
+      }
+    }
+
+    function renderQr(url) {
+      lastQrUrl = url;
+      var box = $('qrBox');
+      box.innerHTML = '';
+      try {
+        qrObj = new QRCode(box, { text: url, width: 220, height: 220, correctLevel: QRCode.CorrectLevel.M });
+      } catch (err) {
+        box.innerHTML = '<div id="qrPlaceholder">QR library failed to load.<br>URL: ' + escapeHtml(url) + '</div>';
+      }
+    }
+
+    function renderList(students) {
+      var ul = $('studentList');
+      if (!students || students.length === 0) {
+        ul.innerHTML = '<li class="empty" style="border:none;">No check-ins yet today.</li>';
+        return;
+      }
+      var html = '';
+      for (var i = 0; i < students.length; i++) {
+        var s = students[i];
+        html += '<li>' +
+          '<span class="t">' + escapeHtml(s.time) + '</span>' +
+          '<span class="nm">' + escapeHtml(s.fullName) + '</span>' +
+          '<span class="sid">' + escapeHtml(s.studentId) + '</span>' +
+          (s.group ? '<span class="grp">' + escapeHtml(s.group) + '</span>' : '') +
+          (s.method === 'Manual' ? '<span class="badge manual">Manual</span>' : '') +
+          '</li>';
+      }
+      ul.innerHTML = html;
+    }
+
+    /* ---------------- QR countdown ---------------- */
+
+    function startCountdown() {
+      stopCountdown();
+      tickCountdown();
+      countdownTimer = setInterval(tickCountdown, 1000);
+    }
+
+    function tickCountdown() {
+      if (!dashboard || !dashboard.qrRotationEnabled) { stopCountdown(); return; }
+      if (remaining <= 0) {
+        remaining = period;
+        refreshData(false); // fetch a fresh QR payload / token
+        return;
+      }
+      $('qrCountdownText').textContent = remaining;
+      var pct = Math.max(0, Math.min(100, (remaining / period) * 100));
+      var bar = $('qrBar');
+      bar.style.width = pct + '%';
+      bar.className = remaining <= 3 ? 'warning' : '';
+      remaining--;
+    }
+
+    function stopCountdown() {
+      if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
+    }
+
+    /* ---------------- Settings view ---------------- */
+
+    function buildDaysGrid() {
+      var grid = $('daysGrid');
+      grid.innerHTML = '';
+      DAYS.forEach(function (d) {
+        var chip = document.createElement('div');
+        chip.className = 'chip';
+        chip.textContent = d.label;
+        chip.dataset.code = d.code;
+        chip.addEventListener('click', function () { chip.classList.toggle('on'); });
+        grid.appendChild(chip);
+      });
+    }
+
+    function openSettings() {
+      if (!dashboard) return;
+      var s = dashboard.settings || {};
+      var activeDays = String(s.allowedDays || '').split(',');
+
+      // Days chips
+      var chips = $('daysGrid').children;
+      for (var i = 0; i < chips.length; i++) {
+        chips[i].classList.toggle('on', activeDays.indexOf(chips[i].dataset.code) !== -1);
+      }
+
+      $('startTimeInput').value = s.startTime || '08:00';
+      $('endTimeInput').value = s.endTime || '08:30';
+      $('modeSelect').value = dashboard.manualMode || 'AUTO';
+      $('rotationToggle').checked = !!dashboard.qrRotationEnabled;
+      $('rotationSecondsSelect').value = String(s.rotationSeconds || 20);
+      updateRotationPeriodVisibility();
+      $('deviceLockToggle').checked = !!dashboard.deviceLockEnabled;
+      $('graceSecondsInput').value = s.graceSeconds || 120;
+      $('archiveDaysInput').value = s.archiveDays || 365;
+      $('tzInfo').textContent = 'Timezone: ' + (s.timezone || 'Europe/Prague');
+      $('newPinInput').value = '';
+      $('newPinConfirm').value = '';
+      $('pinMsg').textContent = '';
+      $('settingsMsg').textContent = '';
+      $('settingsMsg').className = '';
+      showView('settingsView');
+    }
+
+    function updateRotationPeriodVisibility() {
+      $('rotationPeriodRow').style.display = $('rotationToggle').checked ? '' : 'none';
+    }
+    $('rotationToggle').addEventListener('change', updateRotationPeriodVisibility);
+
+    $('gearBtn').addEventListener('click', openSettings);
+    $('openSettingsBtn').addEventListener('click', openSettings);
+    $('settingsBackBtn').addEventListener('click', function () {
+      showView('dash');
+      refreshData(false); // resync in case something changed
+    });
+
+    var advOpen = false;
+    $('advancedToggle').addEventListener('click', function () {
+      advOpen = !advOpen;
+      $('advancedBody').classList.toggle('hidden', !advOpen);
+      $('advancedArrow').innerHTML = advOpen ? '&#9650;' : '&#9660;';
+    });
+
+    $('settingsSaveBtn').addEventListener('click', function () {
+      var btn = this;
+      var msg = $('settingsMsg');
+      msg.className = '';
+
+      // Collect days
+      var selected = [];
+      var chips = $('daysGrid').children;
+      for (var i = 0; i < chips.length; i++) {
+        if (chips[i].classList.contains('on')) selected.push(chips[i].dataset.code);
+      }
+      if (selected.length === 0) {
+        msg.textContent = 'Please select at least one day.';
+        msg.className = 'err';
+        return;
+      }
+      if (!/^\d{2}:\d{2}$/.test($('startTimeInput').value) || !/^\d{2}:\d{2}$/.test($('endTimeInput').value)) {
+        msg.textContent = 'Please set both start and end times.';
+        msg.className = 'err';
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'Saving…';
+      callApi('updateDoctorSettings', {
+        pin: PIN,
+        settings: {
+          manualMode: $('modeSelect').value,
+          qrRotationEnabled: $('rotationToggle').checked,
+          deviceLockEnabled: $('deviceLockToggle').checked,
+          allowedDays: selected,
+          startTime: $('startTimeInput').value,
+          endTime: $('endTimeInput').value,
+          rotationSeconds: parseInt($('rotationSecondsSelect').value, 10),
+          graceSeconds: parseInt($('graceSecondsInput').value, 10) || undefined,
+          archiveDays: parseInt($('archiveDaysInput').value, 10) || undefined
+        }
+      }).then(function (res) {
+        btn.disabled = false;
+        btn.textContent = 'Save settings';
+        if (res && res.ok) {
+          msg.textContent = 'Settings saved ✓';
+          msg.className = 'ok';
+          applyDashboard(res.dashboardData);
+          setTimeout(function () { showView('dash'); }, 700);
+        } else {
+          msg.textContent = (res && res.message) || 'Could not save settings.';
+          msg.className = 'err';
+        }
+      }).catch(function (err) {
+        btn.disabled = false;
+        btn.textContent = 'Save settings';
+        msg.textContent = 'Error: ' + (err && err.message ? err.message : 'please retry.');
+        msg.className = 'err';
+      });
+    });
+
+    /* ---------------- Change PIN ---------------- */
+
+    $('changePinBtn').addEventListener('click', function () {
+      var np = $('newPinInput').value.trim();
+      var cf = $('newPinConfirm').value.trim();
+      var msg = $('pinMsg');
+      msg.style.color = '';
+      if (!np || !cf) { msg.textContent = 'Enter and repeat the new PIN.'; msg.style.color = 'var(--red)'; return; }
+      if (np !== cf) { msg.textContent = 'The two PINs do not match.'; msg.style.color = 'var(--red)'; return; }
+      if (!/^\d{4,8}$/.test(np)) { msg.textContent = 'PIN must be 4-8 digits.'; msg.style.color = 'var(--red)'; return; }
+      this.disabled = true;
+      var self = this;
+      callApi('changeDoctorPin', { pin: PIN, newPin: np })
+        .then(function (res) {
+          self.disabled = false;
+          if (res && res.ok) {
+            // Stay logged in with the new PIN — otherwise the 7 s refreshData
+            // poll would fail with "Invalid PIN" and kick the doctor out.
+            PIN = np;
+            safeSessionSet('qr_att_pin', np);
+            msg.textContent = 'PIN changed ✓ — use the new PIN next time.';
+            msg.style.color = 'var(--green)';
+            $('newPinInput').value = '';
+            $('newPinConfirm').value = '';
+          } else {
+            msg.textContent = (res && res.message) || 'Could not change PIN.';
+            msg.style.color = 'var(--red)';
+          }
+        })
+        .catch(function (err) {
+          self.disabled = false;
+          msg.textContent = 'Error: ' + (err && err.message ? err.message : 'please retry.');
+          msg.style.color = 'var(--red)';
+        });
+    });
+
+    /* ---------------- Manual check-in ---------------- */
+
+    $('manualBtn').addEventListener('click', function () {
+      $('manualMsg').textContent = '';
+      $('manualMsg').className = '';
+      $('manualModal').classList.remove('hidden');
+      setTimeout(function () { $('mStudentId').focus(); }, 50);
+    });
+    $('mCancel').addEventListener('click', function () {
+      $('manualModal').classList.add('hidden');
+    });
+    $('manualModal').addEventListener('click', function (e) {
+      if (e.target === this) $('manualModal').classList.add('hidden');
+    });
+
+    $('manualForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var btn = $('mSubmit');
+      btn.disabled = true;
+      btn.textContent = 'Saving\u2026';
+      $('manualMsg').textContent = '';
+      callApi('manualCheckIn', {
+        pin: PIN,
+        payload: {
+          studentId: $('mStudentId').value,
+          fullName: $('mFullName').value,
+          group: $('mGroup').value
+        }
+      }).then(function (res) {
+        btn.disabled = false;
+        btn.textContent = 'Check In';
+        if (res && res.ok) {
+          $('manualModal').classList.add('hidden');
+          $('manualForm').reset();
+          if (res.dashboardData) applyDashboard(res.dashboardData);
+          toast(res.message || 'Checked in.', 'ok');
+        } else {
+          var msg = (res && res.message) || 'Check-in failed.';
+          $('manualMsg').textContent = msg;
+          $('manualMsg').style.color = (res && res.alreadyCheckedIn) ? 'var(--amber)' : 'var(--red)';
+        }
+      }).catch(function (err) {
+        btn.disabled = false;
+        btn.textContent = 'Check In';
+        $('manualMsg').textContent = 'Error: ' + (err && err.message ? err.message : 'please retry.');
+        $('manualMsg').style.color = 'var(--red)';
+      });
+    });
+
+    /* ---------------- List collapse ---------------- */
+
+    var listOpen = true;
+    $('listToggle').addEventListener('click', function () {
+      listOpen = !listOpen;
+      $('studentList').classList.toggle('hidden', !listOpen);
+      $('listArrow').innerHTML = listOpen ? '&#9660;' : '&#9654;';
+    });
+
+    /* ---------------- Utils ---------------- */
+
+    function toast(message, kind) {
+      var t = $('toast');
+      t.textContent = message;
+      t.className = 'show ' + (kind || '');
+      clearTimeout(t._timer);
+      t._timer = setTimeout(function () { t.className = ''; }, 3200);
+    }
+
+    function escapeHtml(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    /* ---------------- Boot ---------------- */
+
+    buildDaysGrid();
+
+    if (PIN) {
+      callApi('getDoctorDashboardData', { pin: PIN })
+        .then(function (res) {
+          if (res && res.ok) { showView('dash'); refreshData(false); startPolling(); }
+          else { safeSessionRemove('qr_att_pin'); showPinScreen(); }
+        })
+        .catch(function () { showPinScreen(); });
+    } else {
+      showPinScreen();
+    }
+  </script>
+</body>
+</html>
