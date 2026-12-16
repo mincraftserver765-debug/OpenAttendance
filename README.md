@@ -1,7 +1,7 @@
 # Flexible QR Attendance System (GitHub Pages + Google Apps Script)
 
-Zero-cost attendance web app for a hospital doctor teaching 3rd-year medical
-students (propedeutics). Students scan a QR code on the doctor's phone/tablet
+Zero-cost attendance web app for anyone teaching students. 
+Students scan a QR code on the doctor's phone/tablet
 and submit their name + student ID. No student Google login, no custom domain,
 no paid services.
 
