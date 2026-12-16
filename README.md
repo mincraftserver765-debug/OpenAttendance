@@ -104,5 +104,4 @@ are self-contained with zero external CDNs.
 
 ---
 
-Current Apps Script backend URL (already set in `config.js`):
-`https://script.google.com/macros/s/AKfycbwiEvFHenXZVVC3gCGvJBYl66PE0t65ZqO2Gi6bcpP5dGOT0TW6H6P1CC9sanqLNZD3oA/exec`
+
